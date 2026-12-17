@@ -112,3 +112,6 @@ Content-Type: application/json
   "type": "system",
   "message": "Тест"
 }
+
+###
+GET {{baseUrl}}/notifications/stream?userId=1 HTTP/1.1

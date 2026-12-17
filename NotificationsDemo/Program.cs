@@ -1,13 +1,17 @@
 using Microsoft.EntityFrameworkCore;
 using NotificationsDemo.Endpoints;
 using NotificationsDemo.Models;
+using NotificationsDemo.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.AddSingleton<NotificationBroadcaster>();
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite("Data Source=notifications.db"));
 
 var app = builder.Build();
+app.UseDefaultFiles();
+app.UseStaticFiles();
 
 using (var scope = app.Services.CreateScope())
 {

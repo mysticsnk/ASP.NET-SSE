@@ -1,5 +1,8 @@
+using System.Net.ServerSentEvents;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using NotificationsDemo.Models;
+using NotificationsDemo.Services;
 
 namespace NotificationsDemo.Endpoints;
 
@@ -12,6 +15,7 @@ public static class NotificationEndpoints
         group.MapGet("/", GetAllNotifications);
         group.MapGet("/unread-count", GetUnreadCount);
         group.MapGet("/{id:int}", GetNotificationById);
+        group.MapGet("/stream", GetNotificationStream);
         group.MapPost("/", CreateNotification);
         group.MapPost("/bulk", CreateBulkNotifications);
         group.MapPatch("/{id:int}/read", MarkAsRead);
@@ -74,10 +78,39 @@ public static class NotificationEndpoints
         return Results.Ok(notification);
     }
 
+    private static async Task<IResult> GetNotificationStream(NotificationBroadcaster broadcaster, [FromQuery] int userId, CancellationToken  cancellationToken) 
+    {
+        var channel = broadcaster.Subscribe(userId);
+
+        async IAsyncEnumerable<SseItem<NotificationResponse>> Stream()
+        {
+            try
+            {
+                await foreach (var item in channel.Reader.ReadAllAsync(cancellationToken))
+                {
+                    yield return new SseItem<NotificationResponse>(
+                        item,
+                        eventType: "message")
+                    {
+                        EventId = item.Id.ToString(),
+                        ReconnectionInterval = TimeSpan.FromSeconds(5)
+                    };
+                }
+            }
+            finally
+            {
+                broadcaster.Unsubscribe(userId, channel);
+            }
+        }
+
+        return TypedResults.ServerSentEvents(Stream());
+    }
+
     // POST /notifications
     private static async Task<IResult> CreateNotification(
         AppDbContext db,
-        CreateNotificationRequest request)
+        CreateNotificationRequest request,
+        NotificationBroadcaster broadcaster)
     {
         var notification = new Notification
         {
@@ -91,6 +124,13 @@ public static class NotificationEndpoints
 
         db.Notifications.Add(notification);
         await db.SaveChangesAsync();
+        broadcaster.Broadcast(notification.UserId, new NotificationResponse(
+            notification.Id,
+            notification.Type,
+            notification.Message,
+            notification.ActionUrl,
+            notification.IsRead,
+            notification.CreatedAt));
 
         return Results.Created($"/notifications/{notification.Id}",
             new NotificationResponse(
